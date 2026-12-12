@@ -592,6 +592,9 @@ struct ServerDetailView: View {
                 .buttonStyle(.borderless)
                 .help("Recharger")
             }
+            // Without this, macOS merges the header into one heading and
+            // VoiceOver never reaches the Version menu and the reload button.
+            .accessibilityElement(children: .contain)
         }
     }
 
