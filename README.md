@@ -37,13 +37,16 @@ Il faut macOS 13 Ventura ou plus récent.
 
 La barre d'outils permet de choisir NFS, SMB ou les deux et de lancer un scan. Le bouton d'options, à côté, active le scan approfondi et indique un sous-réseau précis (ex. `10.0.0.0/24`). Un serveur introuvable peut être ajouté à la main par son adresse IP.
 
+Les exports NFS sont montés en **NFSv3** par défaut, la version la plus fiable avec macOS. Le menu **Version**, au-dessus des exports d'un serveur, permet de choisir NFSv4.0, NFSv4.1 ou de laisser macOS décider ; le choix est gardé pour chaque serveur. macOS ne permet pas d'imposer la version pour un montage dans `/Volumes` : un partage monté en NFSv4 va donc dans `~/ShareMan`.
+
 ## Ligne de commande
 
 ShareMan existe aussi en ligne de commande, `shareman` :
 
 ```sh
 shareman                                  # cherche les serveurs et liste leurs partages
-shareman mount nas.local:/volume1/media   # monte un partage dans /Volumes
+shareman mount nas.local:/volume1/media   # monte un partage dans /Volumes (NFSv3)
+shareman mount nas.local:/volume1/media --nfs-version 4   # en NFSv4, dans ~/ShareMan
 shareman favorite add /Volumes/media      # l'ajoute aux favoris du Finder
 ```
 

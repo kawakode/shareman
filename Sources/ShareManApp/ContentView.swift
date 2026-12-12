@@ -301,7 +301,7 @@ struct MountedRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text((share.mountPoint as NSString).lastPathComponent)
                     .lineLimit(1)
-                Text(share.source)
+                Text(sourceLine)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -332,6 +332,11 @@ struct MountedRow: View {
             }
         }
         .help(share.mountPoint)
+    }
+
+    private var sourceLine: String {
+        guard let version = model.mountedNFSVersions[share.mountPoint] else { return share.source }
+        return "\(version.label) · \(share.source)"
     }
 }
 
@@ -526,55 +531,19 @@ struct ServerDetailView: View {
     @ViewBuilder
     private func listingSection(_ kind: ShareProtocol) -> some View {
         let state = model.listings[server.address]?[kind]
-        GroupBox {
-            VStack(alignment: .leading, spacing: 0) {
-                switch state {
-                case .none, .loading?:
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(kind == .nfs ? "Lecture des exports…" : "Lecture des partages…")
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(8)
-                case .failed(let failure)?:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(failure.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(failure.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        HStack {
-                            Button("Réessayer") { Task { await model.loadShares(for: server, kind: kind) } }
-                            if kind == .smb, failure.serverAnswers {
-                                Button("Se connecter avec le Finder…") { model.openInFinder(server: server, kind: kind) }
-                            }
-                        }
-                    }
-                    .padding(8)
-                case .loaded(let shares)?:
-                    if shares.isEmpty {
-                        Text(kind == .nfs ? "Aucun export visible." : "Aucun partage visible.")
-                            .foregroundStyle(.secondary)
-                            .padding(8)
-                    }
-                    ForEach(Array(shares.enumerated()), id: \.element) { index, share in
-                        if index > 0 { Divider() }
-                        ShareRow(share: share)
-                    }
-                }
-                if kind == .nfs, showsManualExport(state) {
-                    Divider()
-                    ManualExportRow(server: server)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
+        // The header sits above the box, not in its label: macOS turns a
+        // GroupBox label into a single heading, which hid the Version menu and
+        // the reload button from VoiceOver.
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 ProtocolBadge(kind: kind)
                 Text(kind == .nfs ? "Exports NFS" : "Partages SMB")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if kind == .nfs {
+                    NFSVersionPicker(server: server)
+                }
                 Button {
                     Task { await model.loadShares(for: server, kind: kind) }
                 } label: {
@@ -583,6 +552,51 @@ struct ServerDetailView: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Recharger")
+            }
+            .padding(.horizontal, 4)
+            GroupBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch state {
+                    case .none, .loading?:
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(kind == .nfs ? "Lecture des exports…" : "Lecture des partages…")
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(8)
+                    case .failed(let failure)?:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(failure.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(failure.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                            HStack {
+                                Button("Réessayer") { Task { await model.loadShares(for: server, kind: kind) } }
+                                if kind == .smb, failure.serverAnswers {
+                                    Button("Se connecter avec le Finder…") { model.openInFinder(server: server, kind: kind) }
+                                }
+                            }
+                        }
+                        .padding(8)
+                    case .loaded(let shares)?:
+                        if shares.isEmpty {
+                            Text(kind == .nfs ? "Aucun export visible." : "Aucun partage visible.")
+                                .foregroundStyle(.secondary)
+                                .padding(8)
+                        }
+                        ForEach(Array(shares.enumerated()), id: \.element) { index, share in
+                            if index > 0 { Divider() }
+                            ShareRow(share: share)
+                        }
+                    }
+                    if kind == .nfs, showsManualExport(state) {
+                        Divider()
+                        ManualExportRow(server: server)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -594,6 +608,40 @@ struct ServerDetailView: View {
         case .failed(let failure)?: return failure.serverAnswers
         case .none, .loading?: return false
         }
+    }
+}
+
+/// NFS version used to mount the exports of one server. Kept per server.
+struct NFSVersionPicker: View {
+    @EnvironmentObject private var model: AppModel
+    let server: DiscoveredServer
+
+    var body: some View {
+        let selection = Binding(
+            get: { model.nfsVersion(for: server.address) },
+            set: { model.setNFSVersion($0, for: server.address) }
+        )
+        Picker("Version", selection: selection) {
+            ForEach(NFSVersion.allCases) { version in
+                Text(version == .default ? "\(version.label) (recommandé)" : version.label)
+                    .tag(version)
+            }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .controlSize(.small)
+        .accessibilityLabel("Version NFS")
+        .help(help)
+    }
+
+    private var help: String {
+        let version = model.nfsVersion(for: server.address)
+        var text = "Version de NFS pour monter les exports de ce serveur. \(version.label) : \(version.advice)"
+        if version == .v4 || version == .v4_1 {
+            text += " macOS ne laisse que le Finder monter dans /Volumes : ces partages vont dans ~/ShareMan."
+        }
+        text += " Un partage déjà monté garde sa version jusqu'à ce que tu le démontes."
+        return text
     }
 }
 
@@ -652,7 +700,8 @@ struct ShareRow: View {
                 Text(share.path)
                     .textSelection(.enabled)
                 if let mounted {
-                    Text("Monté sur \(mounted.mountPoint)")
+                    let version = model.mountedNFSVersions[mounted.mountPoint].map { " en \($0.label)" } ?? ""
+                    Text("Monté sur \(mounted.mountPoint)\(version)")
                         .font(.caption)
                         .foregroundStyle(.green)
                 } else if !share.allowedClients.isEmpty {

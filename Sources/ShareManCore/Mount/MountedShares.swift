@@ -9,11 +9,14 @@ public struct MountedShare: Hashable, Codable, Sendable {
     /// What the kernel reports as the source, e.g. "nas:/volume1/media" or "//bob@nas/Public".
     public let source: String
     public let mountPoint: String
+    /// NFS only: version in use ("3", "4.0"…), when known (see `NFSMountVersions`).
+    public var nfsVersion: String?
 
-    public init(kind: ShareProtocol, source: String, mountPoint: String) {
+    public init(kind: ShareProtocol, source: String, mountPoint: String, nfsVersion: String? = nil) {
         self.kind = kind
         self.source = source
         self.mountPoint = mountPoint
+        self.nfsVersion = nfsVersion
     }
 
     /// Server name or address extracted from `source`.

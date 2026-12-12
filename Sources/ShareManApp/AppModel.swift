@@ -56,6 +56,7 @@ final class AppModel: ObservableObject {
         static let deepScan = "deepScan"
         static let subnets = "subnets"
         static let manualServers = "manualServers"
+        static let nfsVersions = "nfsVersions"
     }
 
     private let defaults: UserDefaults
@@ -68,6 +69,8 @@ final class AppModel: ObservableObject {
     @Published var mounted: [MountedShare] = []
     /// Mount points that are in the Finder sidebar Favorites.
     @Published var favorites: Set<String> = []
+    /// NFS version chosen for each server, by address. Kept between launches.
+    @Published private(set) var nfsVersions: [String: NFSVersion] = [:]
 
     // The scan settings and the servers added by hand are kept between launches.
     @Published var filter: ProtocolFilter {
@@ -109,6 +112,20 @@ final class AppModel: ObservableObject {
         _deepScan = Published(initialValue: defaults.bool(forKey: Keys.deepScan))
         _subnetText = Published(initialValue: defaults.string(forKey: Keys.subnets) ?? "")
         servers = NetworkScanner.merge(Self.loadManualServers(from: defaults))
+        let savedVersions = defaults.dictionary(forKey: Keys.nfsVersions) as? [String: String] ?? [:]
+        nfsVersions = savedVersions.compactMapValues(NFSVersion.init(rawValue:))
+    }
+
+    // MARK: NFS version
+
+    /// The NFS version used to mount this server's exports.
+    func nfsVersion(for address: String) -> NFSVersion {
+        nfsVersions[address] ?? .default
+    }
+
+    func setNFSVersion(_ version: NFSVersion, for address: String) {
+        nfsVersions[address] = version == .default ? nil : version
+        defaults.set(nfsVersions.mapValues(\.rawValue), forKey: Keys.nfsVersions)
     }
 
     /// Servers offering at least one of the protocols selected in the toolbar.
@@ -330,6 +347,18 @@ final class AppModel: ObservableObject {
     func refreshMounts() {
         mounted = MountedShares.list()
         Task { await refreshFavorites() }
+        Task { await refreshNFSVersions() }
+    }
+
+    /// Version in use for each mounted NFS share, by mount point.
+    @Published private(set) var mountedNFSVersions: [String: NFSVersion] = [:]
+
+    private func refreshNFSVersions() async {
+        guard mounted.contains(where: { $0.kind == .nfs }) else {
+            mountedNFSVersions = [:]
+            return
+        }
+        mountedNFSVersions = await NFSMountVersions.current().compactMapValues(NFSVersion.init(reported:))
     }
 
     // MARK: Finder favorites
@@ -438,6 +467,8 @@ final class AppModel: ObservableObject {
         var request = MountRequest(url: url)
         // Let macOS ask for a password itself when the server needs one.
         request.allowUI = true
+        let version = nfsVersion(for: share.server)
+        if share.kind == .nfs { request.nfsVersion = version }
         do {
             let points = try await ShareMounter.mount(request)
             refreshMounts()
@@ -463,7 +494,24 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             refreshMounts()
-            alert = AlertItem(title: "Montage impossible", message: error.localizedDescription)
+            guard share.kind == .nfs else {
+                alert = AlertItem(title: "Montage impossible", message: error.localizedDescription)
+                return false
+            }
+            // The usual way out with NFS on macOS: the other version.
+            let other: NFSVersion = (version == .v4 || version == .v4_1) ? .v3 : .v4
+            alert = AlertItem(
+                title: "Montage impossible en \(version.label)",
+                message: error.localizedDescription
+                    + "\n\nCertains serveurs n'acceptent qu'une version de NFS. Tu peux réessayer en \(other.label) : "
+                    + "ce choix sera gardé pour \(share.server).",
+                actionTitle: "Réessayer en \(other.label)",
+                action: { [weak self] in
+                    guard let self else { return }
+                    self.setNFSVersion(other, for: share.server)
+                    Task { await self.mount(share) }
+                }
+            )
             return false
         }
     }

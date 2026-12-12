@@ -103,6 +103,7 @@ shareman mount nas.local:/volume1/media                 <span class="c" lang="fr
 shareman mount smb://nas.local/Public --guest
 shareman mount //bob@nas.local/Photos --ask-password
 shareman mount nas.local:/volume1/media --at ~/NAS/media --read-only
+shareman mount nas.local:/volume1/media --nfs-version 4   <span class="c" lang="fr"># 3 par défaut ; 4, 4.1 ou auto</span><span class="c" lang="en"># 3 by default; 4, 4.1 or auto</span>
 
 shareman mounts
 shareman unmount /Volumes/media</pre>
@@ -148,6 +149,12 @@ shareman favorite remove /Volumes/media</pre>
           <p lang="fr">Sur un Synology : <em>Dossier partagé › Autorisations NFS › Autoriser les connexions depuis des ports non privilégiés</em>.</p>
           <p lang="en">On a Synology: <em>Shared Folder › NFS Permissions › Allow connections from non-privileged ports</em>.</p>
 
+          <h3 lang="fr">NFS : choisir la version (NFSv3 ou NFSv4)</h3><h3 lang="en">NFS: choosing the version (NFSv3 or NFSv4)</h3>
+          <p lang="fr">ShareMan monte en NFSv3 par défaut&nbsp;: c’est la version la plus fiable avec macOS, dont le client NFSv4 pose encore des problèmes. Pour un serveur qui n’accepte que NFSv4, choisissez la version dans le menu <em>Version</em>, en haut de la liste des exports&nbsp;; ce choix est gardé pour chaque serveur. Si un montage échoue, ShareMan propose de réessayer avec l’autre version. En ligne de commande&nbsp;: <code>--nfs-version 4</code>.</p>
+          <p lang="en">ShareMan mounts with NFSv3 by default: it is the most reliable version on macOS, whose NFSv4 client still has problems. For a server that only accepts NFSv4, pick the version in the <em>Version</em> menu above the list of exports; the choice is kept for each server. If a mount fails, ShareMan offers to try again with the other version. On the command line: <code>--nfs-version 4</code>.</p>
+          <p lang="fr">macOS ne laisse pas choisir la version au montage habituel du Finder. ShareMan utilise alors <code>mount_nfs</code>, qui ne peut pas écrire dans <code>/Volumes</code> sans droits d’administrateur&nbsp;: ces partages sont montés dans le dossier <code>ShareMan</code> de votre dossier personnel.</p>
+          <p lang="en">macOS’s usual Finder mount can’t choose the version. ShareMan then uses <code>mount_nfs</code>, which can’t write to <code>/Volumes</code> without administrator rights: these shares are mounted in the <code>ShareMan</code> folder of your home folder.</p>
+
           <h3 lang="fr">SMB : impossible de lister les partages</h3><h3 lang="en">SMB: can’t list the shares</h3>
           <p lang="fr">Le serveur refuse l’accès invité. Dans l’app, utilisez <em>Se connecter avec le Finder…</em>&nbsp;; en ligne de commande, indiquez un utilisateur&nbsp;: <code>shareman shares &lt;hôte&gt; --smb --user &lt;nom&gt;</code>.</p>
           <p lang="en">The server refuses guest access. In the app, use <em>Se connecter avec le Finder…</em> (Connect with the Finder); on the command line, give a user name: <code>shareman shares &lt;host&gt; --smb --user &lt;name&gt;</code>.</p>
@@ -161,14 +168,14 @@ shareman favorite remove /Volumes/media</pre>
             <li><strong>Scan du sous-réseau</strong> : connexion TCP aux ports 2049 (NFS) et 445 (SMB) de chaque adresse, sur chaque interface active. Au-delà d’un /22, seul le /22 du Mac est scanné. Compte 1 à 3 secondes.</li>
             <li><strong>Scan approfondi</strong> : jusqu’à un /20, délai de 1,5 s, et interrogation de rpcbind (port 111, requête <code>GETPORT</code> en UDP et TCP). Un serveur qui déclare NFS dans rpcbind est retenu même si le port 2049 ne répond pas.</li>
             <li><strong>Partages</strong> : <code>showmount -e</code> pour NFS, <code>smbutil view</code> pour SMB, les outils fournis avec macOS.</li>
-            <li><strong>Montage</strong> : le framework NetFS d’Apple, le même mécanisme que <em>Aller › Se connecter au serveur</em> dans le Finder. Les mots de passe du trousseau sont utilisés automatiquement.</li>
+            <li><strong>Montage</strong> : le framework NetFS d’Apple, le même mécanisme que <em>Aller › Se connecter au serveur</em> dans le Finder. Les mots de passe du trousseau sont utilisés automatiquement. NFSv4, que NetFS ne sait pas demander, passe par <code>mount_nfs -o vers=4.0</code>, dans <code>~/ShareMan</code>.</li>
           </ul>
           <ul lang="en">
             <li><strong>Bonjour</strong>: ShareMan listens for <code>_nfs._tcp</code> and <code>_smb._tcp</code> announcements (Synology, QNAP, TrueNAS, Macs…).</li>
             <li><strong>Subnet scan</strong>: a TCP connection to ports 2049 (NFS) and 445 (SMB) of every address, on every active interface. Beyond a /22, only the Mac’s own /22 is scanned. Takes 1 to 3 seconds.</li>
             <li><strong>Deep scan</strong>: up to a /20, a 1.5 s timeout, and rpcbind queries (port 111, <code>GETPORT</code> over UDP and TCP). A server that registers NFS with rpcbind is kept even if port 2049 doesn’t answer.</li>
             <li><strong>Shares</strong>: <code>showmount -e</code> for NFS, <code>smbutil view</code> for SMB, the tools that ship with macOS.</li>
-            <li><strong>Mounting</strong>: Apple’s NetFS framework, the same mechanism as <em>Go › Connect to Server</em> in the Finder. Keychain passwords are used automatically.</li>
+            <li><strong>Mounting</strong>: Apple’s NetFS framework, the same mechanism as <em>Go › Connect to Server</em> in the Finder. Keychain passwords are used automatically. NFSv4, which NetFS can’t request, goes through <code>mount_nfs -o vers=4.0</code>, into <code>~/ShareMan</code>.</li>
           </ul>
         </section>
       </main>
