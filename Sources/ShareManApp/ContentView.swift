@@ -630,6 +630,7 @@ struct NFSVersionPicker: View {
         .pickerStyle(.menu)
         .fixedSize()
         .controlSize(.small)
+        .accessibilityLabel("Version NFS")
         .help(help)
     }
 
