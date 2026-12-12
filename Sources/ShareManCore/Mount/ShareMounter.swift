@@ -15,6 +15,9 @@ public struct MountRequest: Sendable {
     public var readOnly = false
     /// Let macOS show its own dialogs (password prompt, errors).
     public var allowUI = false
+    /// NFS only. `.automatic` leaves the choice to macOS; any other version
+    /// may mount through `mount_nfs`, in ~/ShareMan (see `NFSMounter`).
+    public var nfsVersion: NFSVersion = .automatic
 
     public init(url: URL, user: String? = nil, password: String? = nil) {
         self.url = url
@@ -50,6 +53,9 @@ public enum ShareMounter {
     }
 
     public static func mountSync(_ request: MountRequest) throws -> [String] {
+        if NFSMounter.isNeeded(for: request, nfsConfiguration: NFSClientConfiguration.read()) {
+            return try NFSMounter.mountSync(request)
+        }
         #if canImport(NetFS)
         let openOptions = NSMutableDictionary()
         openOptions[uiOptionKey] = request.allowUI ? uiOptionAllowUI : uiOptionNoUI
@@ -101,6 +107,7 @@ public enum ShareMounter {
             guard result.status == 0 else {
                 throw ShareManError.unmountFailed(path: url.path, message: result.stderr.isEmpty ? result.stdout : result.stderr)
             }
+            NFSMounter.cleanUp(mountPoint: url.path)
             return
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -112,6 +119,8 @@ public enum ShareMounter {
                 }
             }
         }
+        // macOS removes the folders it made in /Volumes; ShareMan removes its own.
+        NFSMounter.cleanUp(mountPoint: url.path)
         #else
         throw ShareManError.unsupportedPlatform
         #endif

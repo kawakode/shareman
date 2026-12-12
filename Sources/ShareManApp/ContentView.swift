@@ -301,7 +301,7 @@ struct MountedRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text((share.mountPoint as NSString).lastPathComponent)
                     .lineLimit(1)
-                Text(share.source)
+                Text(sourceLine)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -332,6 +332,11 @@ struct MountedRow: View {
             }
         }
         .help(share.mountPoint)
+    }
+
+    private var sourceLine: String {
+        guard let version = model.mountedNFSVersions[share.mountPoint] else { return share.source }
+        return "\(version.label) · \(share.source)"
     }
 }
 
@@ -575,6 +580,9 @@ struct ServerDetailView: View {
                 Text(kind == .nfs ? "Exports NFS" : "Partages SMB")
                     .font(.headline)
                 Spacer()
+                if kind == .nfs {
+                    NFSVersionPicker(server: server)
+                }
                 Button {
                     Task { await model.loadShares(for: server, kind: kind) }
                 } label: {
@@ -594,6 +602,39 @@ struct ServerDetailView: View {
         case .failed(let failure)?: return failure.serverAnswers
         case .none, .loading?: return false
         }
+    }
+}
+
+/// NFS version used to mount the exports of one server. Kept per server.
+struct NFSVersionPicker: View {
+    @EnvironmentObject private var model: AppModel
+    let server: DiscoveredServer
+
+    var body: some View {
+        let selection = Binding(
+            get: { model.nfsVersion(for: server.address) },
+            set: { model.setNFSVersion($0, for: server.address) }
+        )
+        Picker("Version", selection: selection) {
+            ForEach(NFSVersion.allCases) { version in
+                Text(version == .default ? "\(version.label) (recommandé)" : version.label)
+                    .tag(version)
+            }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .controlSize(.small)
+        .help(help)
+    }
+
+    private var help: String {
+        let version = model.nfsVersion(for: server.address)
+        var text = "Version de NFS pour monter les exports de ce serveur. \(version.label) : \(version.advice)"
+        if version == .v4 || version == .v4_1 {
+            text += " macOS ne laisse que le Finder monter dans /Volumes : ces partages vont dans ~/ShareMan."
+        }
+        text += " Un partage déjà monté garde sa version jusqu'à ce que tu le démontes."
+        return text
     }
 }
 
@@ -652,7 +693,8 @@ struct ShareRow: View {
                 Text(share.path)
                     .textSelection(.enabled)
                 if let mounted {
-                    Text("Monté sur \(mounted.mountPoint)")
+                    let version = model.mountedNFSVersions[mounted.mountPoint].map { " en \($0.label)" } ?? ""
+                    Text("Monté sur \(mounted.mountPoint)\(version)")
                         .font(.caption)
                         .foregroundStyle(.green)
                 } else if !share.allowedClients.isEmpty {

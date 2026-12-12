@@ -277,6 +277,9 @@ struct Mount: AsyncParsableCommand {
         Formes acceptées :
           nfs://nas/volume1/media     nas:/volume1/media
           smb://nas/Public            //nas/Public        smb://bob@nas/Public
+
+        Version NFS (--nfs-version) : 3 (par défaut, le plus fiable avec macOS),
+        4, 4.1, ou auto pour laisser macOS choisir.
         """
     )
 
@@ -292,7 +295,7 @@ struct Mount: AsyncParsableCommand {
     @Flag(help: "Connexion SMB en invité.")
     var guest = false
 
-    @Option(name: .customLong("at"), help: "Dossier de montage (créé si besoin). Par défaut : /Volumes.")
+    @Option(name: .customLong("at"), help: "Dossier de montage (créé si besoin). Par défaut : /Volumes, ou ~/ShareMan en NFSv4.")
     var mountPoint: String?
 
     @Flag(name: .customLong("read-only"), help: "Monter en lecture seule.")
@@ -301,6 +304,18 @@ struct Mount: AsyncParsableCommand {
     @Flag(name: .customLong("ui"), help: "Laisser macOS afficher ses propres fenêtres (mot de passe, erreurs).")
     var allowUI = false
 
+    @Option(
+        name: .customLong("nfs-version"),
+        help: ArgumentHelp("Version NFS : 3, 4, 4.1 ou auto.", valueName: "version"),
+        transform: { raw in
+            guard let version = NFSVersion(argument: raw) else {
+                throw ValidationError("Version NFS inconnue : « \(raw) ». Valeurs possibles : 3, 4, 4.1, auto.")
+            }
+            return version
+        }
+    )
+    var nfsVersion: NFSVersion = .default
+
     func run() async throws {
         let url = try ShareURL.parse(target, user: user)
         var request = MountRequest(url: url, user: user ?? url.user)
@@ -308,12 +323,14 @@ struct Mount: AsyncParsableCommand {
         request.mountPoint = mountPoint
         request.readOnly = readOnly
         request.allowUI = allowUI
+        request.nfsVersion = nfsVersion
         if askPassword {
             guard let raw = getpass("Mot de passe : ") else { throw ExitCode.failure }
             request.password = String(cString: raw)
         }
 
-        print("Montage de \(url.absoluteString)…")
+        let isNFS = url.scheme?.lowercased() == "nfs"
+        print("Montage de \(url.absoluteString)" + (isNFS ? " (\(nfsVersion.label))…" : "…"))
         do {
             let mountPoints = try await ShareMounter.mount(request)
             if mountPoints.isEmpty {
@@ -336,15 +353,27 @@ struct Mount: AsyncParsableCommand {
         let host = url.host ?? "<hôte>"
         switch status {
         case 2 where isNFS: // ENOENT
-            return "Liste les exports avec « shareman shares \(host) --nfs »."
+            return "Liste les exports avec « shareman shares \(host) --nfs »." + (otherNFSVersionTip.map { " " + $0 } ?? "")
         case ShareMounter.alreadyMountedStatus:
             return "Vois « shareman mounts »."
         case 80 where !isNFS && user == nil && !guest: // EAUTH
             return "Si le serveur demande un compte, relance avec --user (et --ask-password), ou avec --guest."
         case let code where code < 0 && code != ShareMounter.userCancelledStatus && !isNFS && user == nil:
             return "Si le serveur demande un compte, relance avec --user (et --ask-password)."
+        case let code where isNFS && code != ShareMounter.userCancelledStatus:
+            return otherNFSVersionTip
         default:
             return nil
+        }
+    }
+
+    /// A server may refuse one NFS version and accept the other.
+    private var otherNFSVersionTip: String? {
+        switch nfsVersion {
+        case .v4, .v4_1:
+            return "Le serveur accepte peut-être mieux NFSv3 : relance avec --nfs-version 3."
+        case .v3, .automatic:
+            return "Si le serveur n'accepte que NFSv4, relance avec --nfs-version 4."
         }
     }
 }
@@ -360,7 +389,12 @@ struct Mounts: AsyncParsableCommand {
     var json = false
 
     func run() async throws {
-        let mounted = MountedShares.list()
+        let versions = await NFSMountVersions.current()
+        let mounted = MountedShares.list().map { share -> MountedShare in
+            var share = share
+            if share.kind == .nfs { share.nfsVersion = versions[share.mountPoint] }
+            return share
+        }
         if json {
             try printJSON(mounted)
             return
@@ -370,7 +404,8 @@ struct Mounts: AsyncParsableCommand {
             return
         }
         for share in mounted {
-            print("\(share.kind.displayName)  \(share.source)  →  \(share.mountPoint)")
+            let kind = share.nfsVersion.map { "NFSv\($0)" } ?? share.kind.displayName
+            print("\(kind)  \(share.source)  →  \(share.mountPoint)")
         }
     }
 }
