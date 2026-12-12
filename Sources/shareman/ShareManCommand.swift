@@ -331,6 +331,8 @@ struct Mount: AsyncParsableCommand {
 
         let isNFS = url.scheme?.lowercased() == "nfs"
         print("Montage de \(url.absoluteString)" + (isNFS ? " (\(nfsVersion.label))…" : "…"))
+        // Before any error, which goes unbuffered to stderr, even through a pipe.
+        fflush(stdout)
         do {
             let mountPoints = try await ShareMounter.mount(request)
             if mountPoints.isEmpty {
@@ -353,7 +355,7 @@ struct Mount: AsyncParsableCommand {
         let host = url.host ?? "<hôte>"
         switch status {
         case 2 where isNFS: // ENOENT
-            return "Liste les exports avec « shareman shares \(host) --nfs »." + (otherNFSVersionTip.map { " " + $0 } ?? "")
+            return "Liste les exports avec « shareman shares \(host) --nfs »."
         case ShareMounter.alreadyMountedStatus:
             return "Vois « shareman mounts »."
         case 80 where !isNFS && user == nil && !guest: // EAUTH
