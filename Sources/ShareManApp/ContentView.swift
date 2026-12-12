@@ -531,54 +531,15 @@ struct ServerDetailView: View {
     @ViewBuilder
     private func listingSection(_ kind: ShareProtocol) -> some View {
         let state = model.listings[server.address]?[kind]
-        GroupBox {
-            VStack(alignment: .leading, spacing: 0) {
-                switch state {
-                case .none, .loading?:
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(kind == .nfs ? "Lecture des exports…" : "Lecture des partages…")
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(8)
-                case .failed(let failure)?:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(failure.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(failure.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        HStack {
-                            Button("Réessayer") { Task { await model.loadShares(for: server, kind: kind) } }
-                            if kind == .smb, failure.serverAnswers {
-                                Button("Se connecter avec le Finder…") { model.openInFinder(server: server, kind: kind) }
-                            }
-                        }
-                    }
-                    .padding(8)
-                case .loaded(let shares)?:
-                    if shares.isEmpty {
-                        Text(kind == .nfs ? "Aucun export visible." : "Aucun partage visible.")
-                            .foregroundStyle(.secondary)
-                            .padding(8)
-                    }
-                    ForEach(Array(shares.enumerated()), id: \.element) { index, share in
-                        if index > 0 { Divider() }
-                        ShareRow(share: share)
-                    }
-                }
-                if kind == .nfs, showsManualExport(state) {
-                    Divider()
-                    ManualExportRow(server: server)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
+        // The header sits above the box, not in its label: macOS turns a
+        // GroupBox label into a single heading, which hid the Version menu and
+        // the reload button from VoiceOver.
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 ProtocolBadge(kind: kind)
                 Text(kind == .nfs ? "Exports NFS" : "Partages SMB")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if kind == .nfs {
                     NFSVersionPicker(server: server)
@@ -592,9 +553,51 @@ struct ServerDetailView: View {
                 .buttonStyle(.borderless)
                 .help("Recharger")
             }
-            // Without this, macOS merges the header into one heading and
-            // VoiceOver never reaches the Version menu and the reload button.
-            .accessibilityElement(children: .contain)
+            .padding(.horizontal, 4)
+            GroupBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch state {
+                    case .none, .loading?:
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(kind == .nfs ? "Lecture des exports…" : "Lecture des partages…")
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(8)
+                    case .failed(let failure)?:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(failure.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(failure.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                            HStack {
+                                Button("Réessayer") { Task { await model.loadShares(for: server, kind: kind) } }
+                                if kind == .smb, failure.serverAnswers {
+                                    Button("Se connecter avec le Finder…") { model.openInFinder(server: server, kind: kind) }
+                                }
+                            }
+                        }
+                        .padding(8)
+                    case .loaded(let shares)?:
+                        if shares.isEmpty {
+                            Text(kind == .nfs ? "Aucun export visible." : "Aucun partage visible.")
+                                .foregroundStyle(.secondary)
+                                .padding(8)
+                        }
+                        ForEach(Array(shares.enumerated()), id: \.element) { index, share in
+                            if index > 0 { Divider() }
+                            ShareRow(share: share)
+                        }
+                    }
+                    if kind == .nfs, showsManualExport(state) {
+                        Divider()
+                        ManualExportRow(server: server)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
